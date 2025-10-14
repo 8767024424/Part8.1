@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Book and Author Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+    </style>
+</head>
+<body class="p-8">
+
+    <!-- Main application container -->
+    <div id="app" class="max-w-4xl mx-auto bg-white p-8 rounded-xl shadow-lg">
+
+        <!-- Navigation -->
+        <nav class="flex space-x-4 mb-8 text-lg font-medium">
+            <a href="#" id="nav-authors" class="authors-link py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors">Authors</a>
+            <a href="#" id="nav-books" class="books-link py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors">Books</a>
+            <a href="#" id="nav-login" class="login-link py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors">Login</a>
+            <a href="#" id="nav-add-book" class="hidden add-book-link py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors">Add Book</a>
+            <a href="#" id="nav-birthyear" class="hidden birthyear-link py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors">Set Birthyear</a>
+            <a href="#" id="nav-recommend" class="hidden recommend-link py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors">Recommend</a>
+            <a href="#" id="nav-logout" class="hidden logout-link py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors">Logout</a>
+        </nav>
+
+        <!-- Main content area -->
+        <div id="content-area">
+            <!-- Dynamic content will be loaded here -->
+        </div>
+
+    </div>
+
+    <!-- Toast/Modal for messages -->
+    <div id="message-modal" class="hidden fixed inset-0 flex items-center justify-center bg-gray-900 bg-opacity-50">
+        <div class="bg-white p-6 rounded-lg shadow-xl max-w-sm w-full text-center">
+            <p id="modal-text" class="text-gray-800 font-medium"></p>
+            <button id="modal-close-btn" class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">OK</button>
+        </div>
+    </div>
+
+
+    <script>
+        // Simulate a simple in-memory database
+        let authors = [];
+        let books = [];
+        let currentUser = null; // Stores the logged-in user's data
+        let ws; // WebSocket instance
+
+        // UI elements
+        const contentArea = document.getElementById('content-area');
+        const navLinks = {
+            authors: document.getElementById('nav-authors'),
+            books: document.getElementById('nav-books'),
+            login: document.getElementById('nav-login'),
+            addBook: document.getElementById('nav-add-book'),
+            birthyear: document.getElementById('nav-birthyear'),
+            recommend: document.getElementById('nav-recommend'),
+            logout: document.getElementById('nav-logout')
+        };
+        const messageModal = document.getElementById('message-modal');
+        const modalText = document.getElementById('modal-text');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+
+        // Functions to show/hide message modal
+        function showMessage(message) {
+            modalText.textContent = message;
+            messageModal.classList.remove('hidden');
+        }
+
+        modalCloseBtn.addEventListener('click', () => {
+            messageModal.classList.add('hidden');
+        });
+
+        // Update the navigation based on the user's login status
+        function updateNavigation() {
+            if (currentUser) {
+                navLinks.login.classList.add('hidden');
+                navLinks.addBook.classList.remove('hidden');
+                navLinks.birthyear.classList.remove('hidden');
+                navLinks.recommend.classList.remove('hidden');
+                navLinks.logout.classList.remove('hidden');
+            } else {
+                navLinks.login.classList.remove('hidden');
+                navLinks.addBook.classList.add('hidden');
+                navLinks.birthyear.classList.add('hidden');
+                navLinks.recommend.classList.add('hidden');
+                navLinks.logout.classList.add('hidden');
+            }
+        }
+        
+        // --- Data Fetching and View Rendering Functions ---
+        async function fetchAuthors() {
+            const response = await fetch('/api/authors');
+            authors = await response.json();
+            renderAuthorsView();
+        }
+
+        async function fetchBooks() {
+            const response = await fetch('/api/books');
+            books = await response.json();
+            renderBooksView();
+        }
+
+        async function fetchRecommendations() {
+            const response = await fetch('/api/recommendations');
+            if (!response.ok) {
+                const errorData = await response.json();
+                showMessage(errorData.message);
+                return;
+            }
+            const data = await response.json();
+            renderRecommendationsView(data.genre, data.books);
+        }
+
+        function renderAuthorsView() {
+            let html = '<h2 class="text-3xl font-bold mb-6">Authors</h2>';
+            html += '<table class="min-w-full bg-white rounded-lg overflow-hidden">';
+            html += '<thead><tr class="bg-gray-100 text-left text-gray-600 uppercase text-sm leading-normal">';
+            html += '<th class="py-3 px-6 text-left">Author</th><th class="py-3 px-6 text-left">Born</th><th class="py-3 px-6 text-left">Book Count</th></tr></thead>';
+            html += '<tbody class="text-gray-800 text-sm font-light">';
+            authors.forEach(author => {
+                html += `<tr class="border-b border-gray-200 hover:bg-gray-100"><td class="py-3 px-6 whitespace-nowrap">${author.name}</td><td class="py-3 px-6">${author.born || 'N/A'}</td><td class="py-3 px-6">${author.bookCount}</td></tr>`;
+            });
+            html += '</tbody></table>';
+            contentArea.innerHTML = html;
+        }
+
+        function renderBooksView() {
+            let html = '<h2 class="text-3xl font-bold mb-6">Books</h2>';
+            html += '<table class="min-w-full bg-white rounded-lg overflow-hidden">';
+            html += '<thead><tr class="bg-gray-100 text-left text-gray-600 uppercase text-sm leading-normal">';
+            html += '<th class="py-3 px-6 text-left">Title</th><th class="py-3 px-6 text-left">Author</th><th class="py-3 px-6 text-left">Published</th></tr></thead>';
+            html += '<tbody class="text-gray-800 text-sm font-light">';
+            books.forEach(book => {
+                html += `<tr class="border-b border-gray-200 hover:bg-gray-100"><td class="py-3 px-6 whitespace-nowrap">${book.title}</td><td class="py-3 px-6">${book.author}</td><td class="py-3 px-6">${book.published}</td></tr>`;
+            });
+            html += '</tbody></table>';
+            contentArea.innerHTML = html;
+        }
+        
+        function renderRecommendationsView(genre, recommendedBooks) {
+            let html = `<h2 class="text-3xl font-bold mb-2">Recommendations</h2>`;
+            html += `<p class="text-gray-600 mb-6">books in your favorite genre: <span class="font-semibold">${genre}</span></p>`;
+            if (recommendedBooks.length > 0) {
+                 html += '<table class="min-w-full bg-white rounded-lg overflow-hidden">';
+                 html += '<thead><tr class="bg-gray-100 text-left text-gray-600 uppercase text-sm leading-normal">';
+                 html += '<th class="py-3 px-6 text-left">Title</th><th class="py-3 px-6 text-left">Author</th><th class="py-3 px-6 text-left">Published</th></tr></thead>';
+                 html += '<tbody class="text-gray-800 text-sm font-light">';
+                 recommendedBooks.forEach(book => {
+                     html += `<tr class="border-b border-gray-200 hover:bg-gray-100"><td class="py-3 px-6 whitespace-nowrap">${book.title}</td><td class="py-3 px-6">${book.author}</td><td class="py-3 px-6">${book.published}</td></tr>`;
+                 });
+                 html += '</tbody></table>';
+            } else {
+                 html += '<p class="text-gray-600">No books found for your favorite genre.</p>';
+            }
+            contentArea.innerHTML = html;
+        }
+
+        function renderLoginView() {
+            contentArea.innerHTML = `
+                <div class="max-w-sm mx-auto p-6 bg-white rounded-xl shadow-md space-y-4">
+                    <h2 class="text-2xl font-semibold mb-4 text-center">Login</h2>
+                    <form id="login-form" class="space-y-4">
+                        <div>
+                            <label for="username" class="block text-sm font-medium text-gray-700">Username</label>
+                            <input type="text" id="username" name="username" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
+                            <input type="password" id="password" name="password" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <button type="submit" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors">
+                            Login
+                        </button>
+                    </form>
+                </div>
+            `;
+            document.getElementById('login-form').addEventListener('submit', handleLogin);
+        }
+
+        function renderAddBookView() {
+            const authorNames = authors.map(a => a.name).sort();
+            const authorOptions = authorNames.map(name => `<option value="${name}">${name}</option>`).join('');
+
+            contentArea.innerHTML = `
+                <div class="max-w-sm mx-auto p-6 bg-white rounded-xl shadow-md space-y-4">
+                    <h2 class="text-2xl font-semibold mb-4 text-center">Add New Book</h2>
+                    <form id="add-book-form" class="space-y-4">
+                        <div>
+                            <label for="title" class="block text-sm font-medium text-gray-700">Title</label>
+                            <input type="text" id="title" name="title" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label for="author" class="block text-sm font-medium text-gray-700">Author</label>
+                            <select id="author" name="author" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                                ${authorOptions}
+                            </select>
+                        </div>
+                        <div>
+                            <label for="published" class="block text-sm font-medium text-gray-700">Published</label>
+                            <input type="number" id="published" name="published" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label for="genres" class="block text-sm font-medium text-gray-700">Genres (comma-separated)</label>
+                            <input type="text" id="genres" name="genres" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <button type="submit" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors">
+                            Add Book
+                        </button>
+                    </form>
+                </div>
+            `;
+            document.getElementById('add-book-form').addEventListener('submit', handleAddBook);
+        }
+
+        function renderBirthyearView() {
+            const authorNames = authors.map(a => a.name).sort();
+            const authorOptions = authorNames.map(name => `<option value="${name}">${name}</option>`).join('');
+
+            contentArea.innerHTML = `
+                <div class="max-w-sm mx-auto p-6 bg-white rounded-xl shadow-md space-y-4">
+                    <h2 class="text-2xl font-semibold mb-4 text-center">Set Author Birthyear</h2>
+                    <form id="birthyear-form" class="space-y-4">
+                        <div>
+                            <label for="author-select" class="block text-sm font-medium text-gray-700">Author</label>
+                            <select id="author-select" name="author-select" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                                ${authorOptions}
+                            </select>
+                        </div>
+                        <div>
+                            <label for="birthyear-input" class="block text-sm font-medium text-gray-700">Birthyear</label>
+                            <input type="number" id="birthyear-input" name="birthyear-input" class="mt-1 block w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <button type="submit" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors">
+                            Update Birthyear
+                        </button>
+                    </form>
+                </div>
+            `;
+            document.getElementById('birthyear-form').addEventListener('submit', handleBirthyearUpdate);
+        }
+
+        // --- Event handlers for mutations using fetch ---
+
+        async function handleLogin(event) {
+            event.preventDefault();
+            const username = event.target.username.value;
+            const password = event.target.password.value;
+            
+            try {
+                const response = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    currentUser = { username, token: data.token };
+                    showMessage('Login successful!');
+                    updateNavigation();
+                    fetchBooks();
+                } else {
+                    showMessage(data.message);
+                }
+            } catch (error) {
+                showMessage('An error occurred during login.');
+            }
+        }
+
+        async function handleLogout(event) {
+            event.preventDefault();
+            // In a real app, you might send a request to a logout endpoint.
+            // For this simulation, we'll just clear the user state.
+            currentUser = null;
+            showMessage('Logged out successfully.');
+            updateNavigation();
+            fetchBooks();
+        }
+
+        async function handleAddBook(event) {
+            event.preventDefault();
+            if (!currentUser) {
+                showMessage('You must be logged in to add a book.');
+                return;
+            }
+
+            const title = event.target.title.value;
+            const author = event.target.author.value;
+            const published = event.target.published.value;
+            const genres = event.target.genres.value;
+
+            try {
+                const response = await fetch('/api/add-book', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${currentUser.token}`
+                    },
+                    body: JSON.stringify({ title, author, published, genres })
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    // Subscription will handle the update, no need to manually fetch
+                    showMessage('Book added successfully!');
+                } else {
+                    showMessage(data.message);
+                }
+            } catch (error) {
+                showMessage('An error occurred while adding the book.');
+            }
+        }
+
+        async function handleBirthyearUpdate(event) {
+            event.preventDefault();
+            if (!currentUser) {
+                showMessage('You must be logged in to update an author.');
+                return;
+            }
+
+            const authorName = event.target['author-select'].value;
+            const born = event.target['birthyear-input'].value;
+
+            try {
+                const response = await fetch('/api/update-birthyear', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${currentUser.token}`
+                    },
+                    body: JSON.stringify({ authorName, born })
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    showMessage('Author birthyear updated successfully!');
+                    fetchAuthors();
+                } else {
+                    showMessage(data.message);
+                }
+            } catch (error) {
+                showMessage('An error occurred while updating the birthyear.');
+            }
+        }
+
+        // --- Event listeners for navigation ---
+        navLinks.authors.addEventListener('click', (e) => { e.preventDefault(); fetchAuthors(); });
+        navLinks.books.addEventListener('click', (e) => { e.preventDefault(); fetchBooks(); });
+        navLinks.login.addEventListener('click', (e) => { e.preventDefault(); renderLoginView(); });
+        navLinks.addBook.addEventListener('click', (e) => { e.preventDefault(); renderAddBookView(); });
+        navLinks.birthyear.addEventListener('click', (e) => { e.preventDefault(); renderBirthyearView(); });
+        navLinks.recommend.addEventListener('click', (e) => { e.preventDefault(); fetchRecommendations(); });
+        navLinks.logout.addEventListener('click', handleLogout);
+
+        // Initial view
+        document.addEventListener('DOMContentLoaded', () => {
+            fetchBooks();
+            updateNavigation();
+            
+            // WebSocket connection
+            ws = new WebSocket('ws://localhost:3000');
+
+            ws.onopen = () => {
+                console.log('Connected to WebSocket server');
+            };
+
+            ws.onmessage = (event) => {
+                const message = JSON.parse(event.data);
+                if (message.event === 'bookAdded') {
+                    // Update books list in the UI without a full page refresh
+                    const newBook = message.payload;
+                    books.push(newBook);
+                    renderBooksView();
+                    showMessage(`A new book has been added: "${newBook.title}"`);
+                }
+            };
+
+            ws.onclose = () => {
+                console.log('Disconnected from WebSocket server');
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+        });
+
+    </script>
+</body>
+</html>

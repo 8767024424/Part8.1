@@ -1,0 +1,25 @@
+import { ApolloServer } from 'apollo-server'
+import mongoose from 'mongoose'
+import 'dotenv/config'
+import jwt from 'jsonwebtoken'
+import { typeDefs } from './typeDefs.js'
+import { resolvers } from './resolvers.js'
+import User from './models/user.js'
+
+mongoose.connect(process.env.MONGODB_URI).then(()=>console.log("MongoDB connected"))
+
+const server = new ApolloServer({
+  typeDefs,
+  resolvers,
+  context: async ({ req }) => {
+    const auth = req?.headers.authorization
+    if (auth && auth.startsWith("Bearer ")) {
+      const decoded = jwt.verify(auth.substring(7), process.env.JWT_SECRET)
+      const currentUser = await User.findById(decoded.id)
+      return { currentUser }
+    }
+    return {}
+  }
+})
+
+server.listen().then(({ url }) => console.log(`Server ready at ${url}`))

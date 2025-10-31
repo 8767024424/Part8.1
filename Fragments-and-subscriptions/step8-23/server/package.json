@@ -1,0 +1,21 @@
+{
+  "name": "books-8-23-client",
+  "type": "module",
+  
+  "scripts": {
+  "start": "nodemon index.js",
+  "dev": "node index.js"
+},
+
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "@apollo/client": "^3.9.0",
+    "graphql": "^16.8.0",
+    "graphql-ws": "^5.14.0"
+  },
+  "devDependencies": {
+    "vite": "^5.0.0",
+    "@vitejs/plugin-react": "^4.2.0"
+  }
+}

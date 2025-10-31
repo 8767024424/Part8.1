@@ -1,0 +1,7 @@
+# Ignore node modules across the repository
+node_modules/
+
+# Optional: common noise
+.DS_Store
+npm-debug.log*
+.env
